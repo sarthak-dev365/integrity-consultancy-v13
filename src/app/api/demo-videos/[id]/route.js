@@ -1,14 +1,14 @@
 import {currentUser} from '@/lib/auth.mjs';
 import {getRecord,audit} from '@/lib/records.mjs';
 import {localVideo} from '@/lib/video.mjs';
-import {signR2} from '@/lib/r2.mjs';
+import {signObject,isObjectProvider} from '@/lib/object-storage.mjs';
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 export async function GET(req,{params}){
  try{
   const u=await currentUser(req.headers),{id}=await params,r=await getRecord(id);
   if(!u||r?.kind!=='demo-video'||(u.role!=='admin'&&r.owner_id!==u.id))return new Response('Not found',{status:404,headers});
   await audit(u.id,'view:demo-video',id);
-  if(r.data.provider==='r2'&&r.data.scanStatus==='clean')return new Response(null,{status:302,headers:{...headers,Location:signR2('GET',r.data.storageId,{ttl:120})}});
+  if(isObjectProvider(r.data.provider)&&r.data.scanStatus==='clean')return new Response(null,{status:302,headers:{...headers,Location:signObject('GET',r.data.storageId,{provider:r.data.provider,ttl:120})}});
   const bytes=await localVideo(r.data),h={...headers,'Content-Type':r.data.type,'Accept-Ranges':'bytes','Content-Disposition':'inline'};
   const range=req.headers.get('range');
   if(range){const m=/^bytes=(\d+)-(\d*)$/.exec(range);if(!m)return new Response(null,{status:416,headers:{...h,'Content-Range':'bytes */'+bytes.length}});const start=Number(m[1]),end=Math.min(m[2]?Number(m[2]):bytes.length-1,bytes.length-1);if(start>end||start>=bytes.length)return new Response(null,{status:416,headers:{...h,'Content-Range':'bytes */'+bytes.length}});return new Response(new Uint8Array(bytes.subarray(start,end+1)),{status:206,headers:{...h,'Content-Range':'bytes '+start+'-'+end+'/'+bytes.length,'Content-Length':String(end-start+1)}});}

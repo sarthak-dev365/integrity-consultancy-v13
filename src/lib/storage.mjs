@@ -2,7 +2,7 @@ import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {searchableText} from './document-text.mjs';
-import { r2Fetch, readBounded } from './r2.mjs';
+import { fetchObject, deleteObject, isObjectProvider, readBounded } from './object-storage.mjs';
 import { isLocal } from './db.mjs';
 import { validateResume, checksum } from './security.mjs';
 const localDir = () => resolve('.private/documents');
@@ -44,10 +44,15 @@ async function ensurePrivateDrive(accessToken) {
     throw new Error('Drive folder must not have public or domain-wide access.');
 }
 const isLocalStorage = () => process.env.STORAGE_PROVIDER === 'local-dev' && isLocal();
+export function assertScannerConfigured() {
+  let url;
+  try { url=new URL(process.env.MALWARE_SCAN_URL); } catch { /* missing or malformed URL */ }
+  if (!url || url.protocol !== 'https:' || url.username || url.password || !process.env.MALWARE_SCAN_TOKEN)
+    throw new Error('Production uploads require a configured HTTPS malware scanner.');
+}
 export async function scan(bytes) {
   if (isLocalStorage()) return 'local-unscanned';
-  if (!process.env.MALWARE_SCAN_URL || !process.env.MALWARE_SCAN_TOKEN)
-    throw new Error('Production uploads require a configured malware scanner.');
+  assertScannerConfigured();
   const res = await fetch(process.env.MALWARE_SCAN_URL, {
     method: 'POST',
     headers: {
@@ -56,6 +61,7 @@ export async function scan(bytes) {
     },
     body: bytes,
     cache: 'no-store',
+    redirect: 'error',
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok || (await res.json()).clean !== true)
@@ -70,9 +76,9 @@ export async function storeResume(file, maxBytes = 3 * 1024 * 1024) {
   if (isLocalStorage()) {
     await mkdir(localDir(), { recursive: true });
     await writeFile(resolve(localDir(), safeId(storageId)), bytes, { flag: 'wx' });
-  } else if (process.env.STORAGE_PROVIDER === 'r2') {
+  } else if (isObjectProvider(process.env.STORAGE_PROVIDER)) {
     storageId='clean/'+storageId;
-    await r2Fetch('PUT',storageId,{body:bytes,type:'application/octet-stream',size:bytes.length});
+    await fetchObject('PUT',storageId,{body:bytes,type:'application/octet-stream',size:bytes.length});
   } else {
     if (process.env.STORAGE_PROVIDER !== 'google-drive' || !process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID)
       throw new Error('Private Google Drive is not configured.');
@@ -129,9 +135,9 @@ export async function readResume(meta) {
     if (checksum(bytes) !== meta.sha256) throw new Error('Document integrity verification failed');
     return bytes;
   }
-  if(meta.provider==='r2'){
+  if(isObjectProvider(meta.provider)){
     if(meta.scanStatus!=='clean')throw Error('Document not cleared.');
-    const bytes=await readBounded(await r2Fetch('GET',meta.storageId),Math.min(Number(meta.size)||0,25*1024*1024));
+    const bytes=await readBounded(await fetchObject('GET',meta.storageId,{provider:meta.provider}),Math.min(Number(meta.size)||0,25*1024*1024));
     if(checksum(bytes)!==meta.sha256)throw Error('Document integrity verification failed');
     return bytes;
   }
@@ -149,7 +155,7 @@ export async function readResume(meta) {
   return bytes;
 }
 export async function removeResume(meta) {
-  if(meta.provider==='r2'){await r2Fetch('DELETE',meta.storageId);return;}
+  if(isObjectProvider(meta.provider)){await deleteObject(meta.storageId,{provider:meta.provider});return;}
   if (meta.provider === 'local-dev') {
     if (!isLocal()) throw new Error('Local documents disabled');
     await unlink(resolve(localDir(), safeId(meta.storageId)));

@@ -3,7 +3,7 @@ import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {isLocal} from './db.mjs';
 import {scan} from './storage.mjs';
-import {r2Fetch} from './r2.mjs';
+import {fetchObject,deleteObject,isObjectProvider} from './object-storage.mjs';
 export const MAX_VIDEO=50*1024*1024;
 export const validateVideo=(name,bytes,mime)=>{
  if(bytes.length<16||bytes.length>MAX_VIDEO)throw Error('Choose a video up to 50 MiB.');
@@ -20,8 +20,8 @@ export async function storeVideo(name,bytes,mime){
  const id=randomUUID(),local=isLocal()&&process.env.STORAGE_PROVIDER==='local-dev';
  const storageId=local?id:'clean/'+id;
  if(local){await mkdir(dir(),{recursive:true});await writeFile(path(id),bytes,{flag:'wx'});}
- else {if(process.env.STORAGE_PROVIDER!=='r2')throw Error('Private R2 storage is required.');await r2Fetch('PUT',storageId,{body:bytes,type,size:bytes.length});}
- return {filename:String(name).replace(/[\x00-\x1f/\\]/g,'_').slice(0,180),size:bytes.length,type,ext,provider:local?'local-dev':'r2',storageId,scanStatus,sha256:createHash('sha256').update(bytes).digest('hex')};
+ else {if(!isObjectProvider(process.env.STORAGE_PROVIDER))throw Error('Private object storage is required.');await fetchObject('PUT',storageId,{body:bytes,type,size:bytes.length});}
+ return {filename:String(name).replace(/[\x00-\x1f/\\]/g,'_').slice(0,180),size:bytes.length,type,ext,provider:local?'local-dev':process.env.STORAGE_PROVIDER,storageId,scanStatus,sha256:createHash('sha256').update(bytes).digest('hex')};
 }
 export async function localVideo(meta){if(!isLocal()||meta.provider!=='local-dev')throw Error('Local video unavailable');const bytes=await readFile(path(meta.storageId));if(createHash('sha256').update(bytes).digest('hex')!==meta.sha256)throw Error('Video integrity check failed');return bytes;}
-export async function deleteVideo(meta){if(meta.provider==='local-dev'){if(!isLocal())throw Error('Local video unavailable');await unlink(path(meta.storageId));}else if(meta.provider==='r2')await r2Fetch('DELETE',meta.storageId);}
+export async function deleteVideo(meta){if(meta.provider==='local-dev'){if(!isLocal())throw Error('Local video unavailable');await unlink(path(meta.storageId));}else if(isObjectProvider(meta.provider))await deleteObject(meta.storageId,{provider:meta.provider});}

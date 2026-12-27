@@ -1,0 +1,20 @@
+INTEGRITY CONSULTANCY V13 RECRUITMENT & WEBSITE STUDIO EDITION - START HERE
+1. Extract to E:\Project in a new folder; keep the previous project and its database backed up.
+2. Open PowerShell inside Integrity-Consultancy-V13.
+3. Install Node.js 24 and run: npm ci
+4. Run: npm run setup
+5. Run: npm run admin:create
+6. Run: npm run dev
+7. Public: http://localhost:3000
+   Admin: http://localhost:3000/admin
+   Employer: http://localhost:3000/employer/login
+8. Website Studio: edit draft, preview, publish. Configure Floating Help & support, Header & navigation and Homepage sections > Hero. Review supplied contacts and add official social profile URLs. To edit the vacancy poster or institution directory, open Homepage sections > Vacancies or Institutions; upload approved third-party logo images in Media first. V13 retains independent Light and Dark palettes. Edit Colors & typography in Studio; use its contrast readout.
+9. Control Centre Guide: http://localhost:3000/admin/guide
+   Studio: http://localhost:3000/admin/studio (saved draft preview; click Edit above a section).
+   Jobs: add real job posts, enable urgent, set city/state, salary, accommodation/food, joining availability, specific date if needed, and deadline. Publish real vacancies for the open public live feed and faculty dashboard; draft/closed/expired posts remain private. Automatic polling defaults to 20 seconds.
+   Career consultations: /admin/consultations. Confirm appointments manually.
+   Footer: verify Since 2010 and 15+ Jobs (client-provided copy, not active total).
+10. Resume Centre: upload only authorized records, tag and search. Demo Videos: faculty uploads and admin review.
+11. Candidate Sharing: shortlist, obtain candidate consent, share only with the relevant authorized employer.
+12. Read README.md, docs/V13_HANDOVER.md and docs/V7_IMPLEMENTATION.md; production deployment: docs/runbooks/DEPLOYMENT.md, R2_SETUP.md and AMPLIFY.md.
+Never share real .env.local, database dumps, passwords or private resumes in GitHub or chat.

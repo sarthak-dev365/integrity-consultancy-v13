@@ -11,7 +11,7 @@ const stamp = randomUUID().slice(0, 8);
 const adminEmail = 'qa-admin-' + stamp + '@example.invalid',
   facultyEmail = 'qa-faculty-' + stamp + '@example.invalid',
   pass = 'Disposable-QA-password-2026!';
-const admin = await getAuth().api.signUpEmail({
+const admin = await (await getAuth()).api.signUpEmail({
   body: { name: 'QA Admin', email: adminEmail, password: pass },
 });
 await query('UPDATE "user" SET role=? WHERE id=?', ['admin', admin.user.id]);
@@ -400,4 +400,4 @@ assert.equal((await query('SELECT status FROM ic_records WHERE id=?',[consultati
 await request('/api/export?kind=consultation',{cookie:aa});
 await request('/api/export?kind=consultation',{cookie:ff,expected:403});
 console.log('PASS V9 joining availability, public demo entry, milestones, consent, private consultation and scheduling authorization');
-getPool().close();
+(await getPool()).close();

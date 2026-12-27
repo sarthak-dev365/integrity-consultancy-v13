@@ -1,6 +1,8 @@
 import {NextResponse} from 'next/server';
+import {deploymentFor} from './lib/deployment.mjs';
 export function proxy(req){
- const mode=process.env.IC_DEPLOYMENT||'combined',path=req.nextUrl.pathname;
+ const {mode}=deploymentFor(req.headers),path=req.nextUrl.pathname;
+ if(mode==='blocked')return new NextResponse('Not found',{status:404,headers:{'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store'}});
  const adminPath=path==='/admin'||path.startsWith('/admin/')||path==='/admin-login';
  if(mode==='public'&&adminPath)return new NextResponse('Not found',{status:404,headers:{'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store'}});
  if(mode==='admin'){

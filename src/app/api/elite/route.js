@@ -44,7 +44,7 @@ export async function POST(req){
   const name=clean(raw.name,100),email=clean(raw.email,254).toLowerCase(),password=String(raw.password||'');
   if(!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12||password.length>128)throw Error('Name, valid email and 12–128 character password required.');
   if((await query('SELECT id FROM "user" WHERE LOWER(email)=?',[email])).length)throw Error('Account already exists; no automatic role elevation.');
-  const result=await getAuth().api.signUpEmail({body:{name,email,password}});
+  const result=await (await getAuth()).api.signUpEmail({body:{name,email,password}});
   await query('UPDATE "user" SET role=? WHERE id=?',['employer',result.user.id]);
   await query('DELETE FROM "session" WHERE "userId"=?',[result.user.id]);
   await audit(u.id,'employer-create',result.user.id);return reply({id:result.user.id});

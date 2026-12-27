@@ -1,5 +1,7 @@
 import type { MetadataRoute } from 'next';
+import {headers} from 'next/headers';
+import {deploymentFor} from '@/lib/deployment.mjs';
 import { getPublishedSite } from '@/lib/site-store.mjs';
 import { baseURL } from '@/lib/site-seo.mjs';
 export const dynamic='force-dynamic';
-export default async function robots():Promise<MetadataRoute.Robots>{if(process.env.IC_DEPLOYMENT==="admin")return {rules:{userAgent:"*",disallow:"/"}};const s=await getPublishedSite();return {rules:s.seo.indexing?{userAgent:'*',allow:'/',disallow:['/admin','/employer','/faculty','/api','/login','/register','/admin-login','/forgot-password','/reset-password']}:{userAgent:'*',disallow:'/'},sitemap:new URL('/sitemap.xml',baseURL()).href};}
+export default async function robots():Promise<MetadataRoute.Robots>{if(["admin","blocked"].includes(deploymentFor(await headers()).mode))return {rules:{userAgent:"*",disallow:"/"}};const s=await getPublishedSite();return {rules:s.seo.indexing?{userAgent:'*',allow:'/',disallow:['/admin','/employer','/faculty','/api','/login','/register','/admin-login','/forgot-password','/reset-password']}:{userAgent:'*',disallow:'/'},sitemap:new URL('/sitemap.xml',baseURL()).href};}

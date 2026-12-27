@@ -9,7 +9,7 @@ mkdirSync('.private/backups', { recursive: true });
 const dest = resolve(
   '.private/backups/integrity-' + new Date().toISOString().replace(/[:.]/g, '-') + '.sqlite',
 );
-const db = getPool();
+const db = await getPool();
 db.prepare('VACUUM INTO ?').run(dest);
 db.close();
 console.log('Private local database snapshot created:', dest);

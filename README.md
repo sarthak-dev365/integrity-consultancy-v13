@@ -27,7 +27,7 @@ The administrator command prompts for your own email and password; no default ad
 - Separate public/admin PWA manifests with a shared privacy-safe service-worker implementation. Private data is not cached for offline use. Actual installability must be tested on deployed HTTPS origins.
 
 ## Production
-Existing supported code paths: local SQLite for development, Neon PostgreSQL driver for cloud, Cloudflare R2 private objects with a required production malware-scanning service. See docs/runbooks/DEPLOYMENT.md and R2_SETUP.md. AWS Amplify hosting and native managed database are discussed separately in docs/runbooks/AMPLIFY.md; AWS native database integration is not implemented in this release. No cloud credentials are shipped.
+Existing supported code paths: local SQLite for development, Neon PostgreSQL driver for cloud, Cloudflare R2 private objects with a required production malware-scanning service. See docs/runbooks/DEPLOYMENT.md and R2_SETUP.md. The AWS Gen 3 compatibility patch adds a native managed PostgreSQL provider, private schema migrations and a Next.js adapter configuration. See docs/runbooks/AMPLIFY.md for staged deployment. AWS cloud runtime and custom-domain routing still require live staging verification. No cloud credentials are shipped.
 Verify SMTP/password recovery, signed uploads, production limits, browser appearance, installability, permissions and backup/restore in staging before launching. Do not ship local mode to production.
 See docs/V13_HANDOVER.md, docs/V7_IMPLEMENTATION.md and docs/TEST_RESULTS.md for scope and verification.
 

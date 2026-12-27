@@ -24,7 +24,8 @@ export default function LiveRefresh({intervalSeconds=20,showStatus=true,initialR
   }
   handler.current=()=>check(true);
   const start=setTimeout(()=>check(),0);
-  const timer=setInterval(()=>check(),Math.max(10,Math.min(60,intervalSeconds))*1000);
+  const deploymentMin=Math.min(60,Math.max(10,Number(process.env.NEXT_PUBLIC_IC_LIVE_POLL_MIN)||10));
+  const timer=setInterval(()=>check(),Math.max(deploymentMin,Math.min(60,intervalSeconds))*1000);
   const visible=()=>{if(document.visibilityState==='visible')check();};
   window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
   return()=>{stopped=true;controller?.abort();clearTimeout(start);clearInterval(timer);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);handler.current=null;};

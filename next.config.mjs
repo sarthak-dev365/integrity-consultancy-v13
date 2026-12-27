@@ -1,7 +1,7 @@
 const nextConfig = {
   poweredByHeader: false,
   devIndicators: false,
-  serverExternalPackages: ['better-auth', '@neondatabase/serverless', 'nodemailer'],
+  serverExternalPackages: ['better-auth', '@neondatabase/serverless', 'nodemailer','pg','@aws-amplifygen3/db-js'],
   async headers() {
     return [
       ...['/admin/:path*','/faculty/:path*','/employer/:path*','/api/:path*'].map(source=>({source,headers:[{key:'Cache-Control',value:'private, no-store'}]})),

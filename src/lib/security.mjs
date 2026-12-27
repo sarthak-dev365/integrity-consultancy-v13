@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { deploymentFor } from './deployment.mjs';
 export const clean = (v, max = 300) =>
   String(v ?? '')
     .trim()
@@ -28,7 +29,8 @@ export const waShare = (message) => 'https://wa.me/?text=' + encodeURIComponent(
 export const checksum = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export function assertOrigin(req) {
   const origin = req.headers.get('origin');
-  if (!origin || origin !== new URL(process.env.APP_URL).origin)
+  const expected=deploymentFor(req.headers).origin;
+  if (!origin || !expected || origin !== expected)
     throw Object.assign(new Error('Request origin not allowed'), { status: 403 });
 }
 export function validateResume(name, bytes, mime, maxBytes = 3 * 1024 * 1024) {

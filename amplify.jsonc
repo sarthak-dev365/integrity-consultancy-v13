@@ -1,0 +1,21 @@
+{
+  "name": "integrity-consultancy",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx --no-install @aws-amplifygen3/adapter-nextjs build",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "database": {
+      "backupRetentionDays": 1
+    },
+    "auth": {
+      "appName": "Integrity Consultancy (server-managed auth)",
+      "emailAndPassword": { "enabled": false, "disableSignUp": true }
+    }
+  },
+  "env": {
+    "preview": {},
+    "production": {}
+  }
+}

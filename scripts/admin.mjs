@@ -27,14 +27,14 @@ try {
     throw new Error('Cancelled.');
   const existing = await query('SELECT id FROM "user" WHERE email=?', [email]);
   if (existing.length) throw new Error('Account already exists; refusing to elevate it.');
-  const result = await getAuth().api.signUpEmail({ body: { name, email, password: secret } });
+  const result = await (await getAuth()).api.signUpEmail({ body: { name, email, password: secret } });
   await query('UPDATE "user" SET role=? WHERE id=?', ['admin', result.user.id]);
   console.log('Administrator created. Sign in at /admin-login.');
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;
 } finally {
-  const pool = getPool();
+  const pool = await getPool();
   if (isLocal()) pool.close();
   else await pool.end();
 }

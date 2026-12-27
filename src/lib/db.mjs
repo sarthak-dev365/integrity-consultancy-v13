@@ -4,13 +4,22 @@ import { resolve } from 'node:path';
 import { Pool } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { sql } from 'drizzle-orm';
+import { amplifyPool, parameterized } from './amplify-db.mjs';
 
+export const isAmplify = () => process.env.IC_DB_PROVIDER === 'amplify';
 export const isLocal = () =>
-  process.env.IC_MODE === 'local' &&
+  !isAmplify() && process.env.IC_MODE === 'local' &&
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(process.env.APP_URL || '');
 const globalDB = globalThis;
-export function getPool() {
+export async function getPool() {
   if (globalDB.__icPool) return globalDB.__icPool;
+  if (isAmplify()) {
+    if (!globalDB.__icPoolPromise) globalDB.__icPoolPromise = amplifyPool().then(pool => (globalDB.__icPool=pool)).catch(error=>{
+      delete globalDB.__icPoolPromise;
+      throw error;
+    });
+    return globalDB.__icPoolPromise;
+  }
   if (isLocal()) {
     mkdirSync(resolve('.private'), { recursive: true });
     const db = new DatabaseSync(resolve('.private/integrity.sqlite'));
@@ -21,7 +30,7 @@ export function getPool() {
   return (globalDB.__icPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 }));
 }
 export async function query(statement, values = []) {
-  const pool = getPool();
+  const pool = await getPool();
   if (isLocal()) {
     const p = pool.prepare(statement);
     if (/^\s*(SELECT|WITH|PRAGMA)/i.test(statement) || /\bRETURNING\b/i.test(statement))
@@ -29,6 +38,7 @@ export async function query(statement, values = []) {
     p.run(...values);
     return [];
   }
+  if (isAmplify()) return (await pool.query(parameterized(statement, values))).rows;
   const chunks = statement.split('?');
   if (chunks.length !== values.length + 1) throw new Error('SQL parameter mismatch');
   const parts = [];
@@ -38,6 +48,12 @@ export async function query(statement, values = []) {
   });
   const result = await drizzle(pool).execute(sql.join(parts, sql.raw('')));
   return result.rows;
+}
+// Only offline provisioning scripts/tests may set this before any database use.
+export function installProvisioningPool(pool) {
+  if (!isAmplify() || globalDB.__icPool || globalDB.__icPoolPromise)
+    throw new Error('Provisioning pool can only be initialized once in Amplify mode.');
+  globalDB.__icPool=pool;
 }
 export const schema = [
   `CREATE TABLE IF NOT EXISTS ic_upload_tickets (id TEXT PRIMARY KEY, actor TEXT NOT NULL, purpose TEXT NOT NULL, payload TEXT NOT NULL, expires_at TEXT NOT NULL, state TEXT NOT NULL)`,
@@ -58,5 +74,6 @@ export const schema = [
   `CREATE TABLE IF NOT EXISTS ic_rate_limits (bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL)`,
 ];
 export async function initDomain() {
+  if (isAmplify()) throw new Error('Amplify schema is managed by migrations/ during deployment.');
   for (const statement of schema) await query(statement);
 }

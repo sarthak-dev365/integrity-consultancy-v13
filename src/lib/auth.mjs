@@ -1,25 +1,28 @@
 import { betterAuth } from 'better-auth';
 import { getPool } from './db.mjs';
 import nodemailer from 'nodemailer';
+import { deploymentFor, originOf } from './deployment.mjs';
 
-let instance;
-export function getAuth() {
-  if (instance) return instance;
+const instances = new Map();
+export async function getAuth(headers = null) {
+  const selected = headers ? deploymentFor(headers) : {origin:originOf(process.env.APP_URL)};
+  const baseURL = selected.origin;
+  if (!baseURL) throw new Error('Request host is not configured.');
+  if (instances.has(baseURL)) return instances.get(baseURL);
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 32)
     throw new Error('Set AUTH_SECRET (at least 32 characters) or run npm run setup.');
-  const baseURL = process.env.APP_URL;
   if (!baseURL) throw new Error('APP_URL required');
   if (
     !baseURL.startsWith('https://') &&
     !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(baseURL)
   )
     throw new Error('HTTPS APP_URL required outside localhost.');
-  instance = betterAuth({
+  const initializing = getPool().then(database => betterAuth({
     appName: 'Integrity Consultancy',
     baseURL,
     secret,
-    database: getPool(),
+    database,
     emailVerification: {
       sendOnSignUp: process.env.REQUIRE_EMAIL_VERIFICATION==='true',
       autoSignInAfterVerification: true,
@@ -52,13 +55,16 @@ export function getAuth() {
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: true, window: 60, max: 30, storage: 'database' },
     advanced: { useSecureCookies: baseURL.startsWith('https://') },
-  });
-  return instance;
+  })).catch(error => { instances.delete(baseURL); throw error; });
+  instances.set(baseURL, initializing);
+  return initializing;
 }
 export async function currentUser(headers) {
-  const session = await getAuth().api.getSession({ headers });
+  const {mode}=deploymentFor(headers);
+  if(mode==='blocked')return null;
+  const session = await (await getAuth(headers)).api.getSession({ headers });
   const user=session?.user||null;
-  if(user&&process.env.IC_DEPLOYMENT==='public'&&user.role==='admin')return null;
-  if(user&&process.env.IC_DEPLOYMENT==='admin'&&user.role!=='admin')return null;
+  if(user&&mode==='public'&&user.role==='admin')return null;
+  if(user&&mode==='admin'&&user.role!=='admin')return null;
   return user;
 }

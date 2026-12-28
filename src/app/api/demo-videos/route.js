@@ -2,12 +2,12 @@ import {currentUser} from '@/lib/auth.mjs';
 import {isLocal,query} from '@/lib/db.mjs';
 import {assertOrigin,clean} from '@/lib/security.mjs';
 import {profileFor,listRecords,createRecord,getRecord,softDelete,rateLimit,audit} from '@/lib/records.mjs';
-import {assertScannerConfigured} from '@/lib/storage.mjs';
+import {queueMode,assertUploadScanner,checkQueueCapacity,enqueue,listQueue} from '@/lib/scan-queue.mjs';
 import {MAX_VIDEO,storeVideo,deleteVideo} from '@/lib/video.mjs';
 import {signObject,fetchObject,deleteObject,isObjectProvider,validateObjectConfiguration,readBounded} from '@/lib/object-storage.mjs';
 import {randomUUID} from 'node:crypto';
 export const runtime='nodejs';
-export const maxDuration=120;
+export const maxDuration=60;
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 async function commit(u,p,name,bytes,type,title){
  if((await listRecords({kind:'demo-video',owner:u.id,limit:1})).total>=3)throw Error('Maximum three active demo lectures.');
@@ -19,13 +19,14 @@ export async function POST(req){
  let staged=null;
  try{
   assertOrigin(req);const u=await currentUser(req.headers);if(!u||!['faculty','admin'].includes(u.role))return reply({error:'Sign in required.'},401);
-  await rateLimit('demo-v7:'+u.id,20);
   const action=new URL(req.url).searchParams.get('action');
+  await rateLimit((action==='status'?'v13-video-status:':'demo-v7:')+u.id,action==='status'?12:20);
   if(action==='remove'){
    const {id}=await req.json(),r=await getRecord(clean(id));
    if(r?.kind!=='demo-video'||(u.role!=='admin'&&r.owner_id!==u.id))return reply({error:'Not found.'},404);
    await softDelete(r.id,u.id);return reply({ok:true});
   }
+  if(action==='status')return reply({rows:await listQueue(u,['demo-video'])});
   if(u.role!=='faculty')return reply({error:'Use your faculty account to upload.'},403);
   const p=await profileFor(u.id);if(!p||['inactive','deletion-requested'].includes(p.status))throw Error('Complete an active faculty profile.');
   if(action==='local'){
@@ -38,18 +39,23 @@ export async function POST(req){
   const provider=process.env.STORAGE_PROVIDER;
   if(!isObjectProvider(provider))throw Error('Cloud video storage is not configured.');
   validateObjectConfiguration(provider);
-  if(action==='prepare')assertScannerConfigured();
+  if(action==='prepare')assertUploadScanner();
   const raw=await req.json();
   if(action==='prepare'){
+   await checkQueueCapacity(u);
    const name=clean(raw.name,180).replace(/[\\/]/g,'_'),size=Number(raw.size),type=String(raw.type||'application/octet-stream');
    if(raw.consent!==true||!Number.isSafeInteger(size)||size<16||size>MAX_VIDEO||!/\.(mp4|webm)$/i.test(name)||!['video/mp4','video/webm','application/octet-stream'].includes(type))throw Error('Invalid video or missing consent.');
    if((await listRecords({kind:'demo-video',owner:u.id,limit:1})).total>=3)throw Error('Maximum three active demos.');
-   const id=randomUUID();await query('INSERT INTO ic_upload_tickets(id,actor,purpose,payload,expires_at,state) VALUES(?,?,?,?,?,?)',[id,u.id,'demo-video',JSON.stringify({provider,name,size,type,title:clean(raw.title,150)}),new Date(Date.now()+15*60000).toISOString(),'pending']);
+   const id=randomUUID();await query('INSERT INTO ic_upload_tickets(id,actor,purpose,payload,expires_at,state) VALUES(?,?,?,?,?,?)',[id,u.id,'demo-video',JSON.stringify({provider,name,size,type,title:clean(raw.title,150),profileId:p.id,consent:true}),new Date(Date.now()+15*60000).toISOString(),'pending']);
    return reply({id,url:signObject('PUT','incoming/'+id,{ttl:900,type,size}),type});
   }
   if(action==='complete'){
    const id=clean(raw.id);
    if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid upload ticket.');
+   if(queueMode()){
+    assertUploadScanner();
+    return reply(await enqueue(id,u,['demo-video'],async v=>{if(v.profileId!==p.id||v.consent!==true)throw Error('Upload target changed.');}),202);
+   }
    const [t]=await query("UPDATE ic_upload_tickets SET state='processing' WHERE id=? AND actor=? AND purpose='demo-video' AND state='pending' AND expires_at>? RETURNING *",[id,u.id,new Date().toISOString()]);
    if(!t)throw Error('Expired or used ticket.');
    const v=JSON.parse(t.payload);

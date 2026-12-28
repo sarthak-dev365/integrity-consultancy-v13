@@ -67,3 +67,8 @@
 
 @import "../styles/v13/public.css";
 @import "../styles/v13/workspace.css";
+
+/* V13 visual refresh: section-specific design and responsive portal improvements. */
+@import "../styles/refresh/public.css";
+@import "../styles/refresh/workspace.css";
+@import "../styles/refresh/notifications.css";

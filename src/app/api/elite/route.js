@@ -20,6 +20,7 @@ export async function POST(req){
  await rateLimit('elite:'+u.id,100);
  if(Number(req.headers.get('content-length')||0)>4*1024*1024)return reply({error:'Request too large'},413);
  if(op==='bulk-resume'){
+      if(process.env.MALWARE_SCAN_MODE==='local-queue')throw Error('Use the private queued document upload instead.');
   const form=await req.formData(),file=form.get('resume'),id=clean(form.get('id'));const p=await getRecord(id);
   if(p?.kind!=='profile'||p.status==='deletion-requested')throw Error('Valid faculty ID required.');
   if(!(file instanceof File)||file.size>3*1024*1024)throw Error('File must be under 3 MB.');

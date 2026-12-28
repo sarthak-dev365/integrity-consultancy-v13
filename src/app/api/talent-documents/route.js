@@ -2,10 +2,11 @@ import {currentUser} from '@/lib/auth.mjs';
 import {query,isLocal} from '@/lib/db.mjs';
 import {assertOrigin,clean,validateResume,checksum} from '@/lib/security.mjs';
 import {createRecord,updateRecord,listRecords,getRecord,profileFor,audit,rateLimit} from '@/lib/records.mjs';
-import {storeResume,removeResume,scan,assertScannerConfigured} from '@/lib/storage.mjs';
+import {storeResume,removeResume,scan} from '@/lib/storage.mjs';
 import {signObject,fetchObject,deleteObject,isObjectProvider,validateObjectConfiguration,readBounded} from '@/lib/object-storage.mjs';
 import {searchableText} from '@/lib/document-text.mjs';
 import {randomUUID} from 'node:crypto';
+import {queueMode,assertUploadScanner,checkQueueCapacity,enqueue,listQueue} from '@/lib/scan-queue.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -34,8 +35,9 @@ export async function POST(req){
  try{
   assertOrigin(req);const u=await currentUser(req.headers);
   if(!u||!['admin','faculty'].includes(u.role))return json({error:'Sign in with an authorized account.'},401);
-  await rateLimit('v6-document:'+u.id, u.role==='admin'?200:30);
   const op=new URL(req.url).searchParams.get('action');
+  await rateLimit((op==='status'?'v13-document-status:':'v6-document:')+u.id,op==='status'?12:u.role==='admin'?200:30);
+  if(op==='status')return json({rows:await listQueue(u,u.role==='admin'?['archive','linked']:['faculty'])});
   if(op==='local'){
    if(!isLocal()||process.env.STORAGE_PROVIDER!=='local-dev')return json({error:'Use private cloud upload.'},400);
    if(Number(req.headers.get('content-length')||0)>limitFor(u)+65536)return json({error:'Upload exceeds file limit.'},413);
@@ -61,19 +63,27 @@ export async function POST(req){
   const provider=process.env.STORAGE_PROVIDER;
   if(!isObjectProvider(provider))throw Error('Private object upload is not configured.');
   validateObjectConfiguration(provider);
-  if(op==='prepare')assertScannerConfigured();
+  if(op==='prepare')assertUploadScanner();
   if(op==='prepare'){
+   await checkQueueCapacity(u);
    const t=await target(u,raw),size=Number(raw.size),name=clean(raw.name,180).replace(/[\\/]/g,'_'),type=String(raw.type||'application/octet-stream');
    if(!Number.isSafeInteger(size)||size<1||size>limitFor(u)||! /\.(pdf|docx|doc)$/i.test(name))throw Error('Invalid file type or size.');
    if(!['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/octet-stream'].includes(type))throw Error('Unsupported content type.');
    const id=randomUUID(),key='incoming/'+id,uid=t.profile?.id||null;
-   const payload={provider,name,size,type,profileId:u.role==='admin'?uid:null,consent:raw.consent===true,...textFields(raw)};
+   const payload={provider,name,size,type,profileId:queueMode()?uid:u.role==='admin'?uid:null,consent:raw.consent===true,...textFields(raw)};
    const expires=new Date(Date.now()+15*60000).toISOString();
    await query('INSERT INTO ic_upload_tickets(id,actor,purpose,payload,expires_at,state) VALUES(?,?,?,?,?,?)',[id,u.id,t.purpose,JSON.stringify(payload),expires,'pending']);
    return json({id,url:signObject('PUT',key,{ttl:600,type,size}),type});
   }
   if(op==='complete'){
    const id=clean(raw.id);if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid upload ticket.');
+   if(queueMode()){
+    assertUploadScanner();
+    return json(await enqueue(id,u,u.role==='admin'?['archive','linked']:['faculty'],async(p,ticket)=>{
+      const t=await target(u,p);
+      if(t.purpose!==ticket.purpose||(t.profile?.id||null)!==p.profileId||t.profile&&['inactive','deletion-requested'].includes(t.profile.status))throw Error('Upload target changed.');
+    }),202);
+   }
    const [ticket]=await query("UPDATE ic_upload_tickets SET state='processing' WHERE id=? AND actor=? AND purpose IN ('faculty','archive','linked') AND state='pending' AND expires_at>? RETURNING *",[id,u.id,new Date().toISOString()]);
    if(!ticket)throw Error('Upload session expired or already used.');
    const p=JSON.parse(ticket.payload);

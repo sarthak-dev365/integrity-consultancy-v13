@@ -32,7 +32,7 @@ export function validateObjectConfiguration(provider, config=process.env) {
 }
 // B2 S3 SigV4 uses the actual B2 region rather than R2's "auto".
 // Bucket-level requests are internal only, scoped to a validated exact object prefix.
-function signB2Request(method, key, {ttl=120,type,size,now=new Date(),config=process.env,query={},list=false}={}) {
+function signB2Request(method, key, {ttl=120,type,size,now=new Date(),config=process.env,query={},list=false,disposition,cacheControl}={}) {
   const { bucket,region,host,access,secret }=b2Config(config);
   if (!['GET','PUT','DELETE'].includes(method)) throw Error('Invalid object operation.');
   const path='/' + enc(bucket) + '/' + (list ? '' : objectKey(key).split('/').map(enc).join('/'));
@@ -46,6 +46,14 @@ function signB2Request(method, key, {ttl=120,type,size,now=new Date(),config=pro
     if(!Number.isSafeInteger(size)||size<0) throw Error('Invalid content length.');
     headers['content-length']=String(size);
   }
+  if(disposition!==undefined){
+    if(method!=='PUT'||typeof disposition!=='string'||disposition.length>2048||/[^\x20-\x7e]/.test(disposition))throw Error('Invalid content disposition.');
+    headers['content-disposition']=disposition;
+  }
+  if(cacheControl!==undefined){
+    if(method!=='PUT'||cacheControl!=='private, no-store')throw Error('Invalid cache control.');
+    headers['cache-control']=cacheControl;
+  }
   const names=Object.keys(headers).sort(),signed=names.join(';');
   const params={...query,'X-Amz-Algorithm':'AWS4-HMAC-SHA256','X-Amz-Credential':access+'/'+scope,'X-Amz-Date':date,'X-Amz-Expires':String(Math.min(900,Math.max(1,ttl))),'X-Amz-SignedHeaders':signed};
   const q=Object.keys(params).sort().map(k=>enc(k)+'='+enc(params[k])).join('&');
@@ -54,23 +62,33 @@ function signB2Request(method, key, {ttl=120,type,size,now=new Date(),config=pro
   const sig=hmac(signature,['AWS4-HMAC-SHA256',date,scope,hash(canonical)].join('\n')).toString('hex');
   return 'https://'+host+path+'?'+q+'&X-Amz-Signature='+sig;
 }
-export function signObject(method,key,{provider=process.env.STORAGE_PROVIDER,config=process.env,ttl,type,size,now}={}) {
+export function signObject(method,key,{provider=process.env.STORAGE_PROVIDER,config=process.env,ttl,type,size,now,disposition,cacheControl}={}) {
   if(provider==='r2') return signR2(method,key,{config,ttl,type,size,now});
-  if(provider==='b2' && ['GET','PUT'].includes(method)) return signB2Request(method,key,{config,ttl,type,size,now});
+  if(provider==='b2' && ['GET','PUT'].includes(method)) return signB2Request(method,key,{config,ttl,type,size,now,disposition,cacheControl});
   throw Error('Private object storage operation is not configured.');
 }
-async function b2Request(url,method,{body,type,size,allow404=false,signal}={}) {
+async function b2Request(url,method,{body,type,size,allow404=false,signal,disposition,cacheControl}={}) {
   let response;
   try {
-    response=await fetch(url,{method,body,headers:{...(type?{'Content-Type':type}:{}),...(size!==undefined?{'Content-Length':String(size)}:{})},cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(50000)]):AbortSignal.timeout(50000)});
+    response=await fetch(url,{method,body,headers:{...(type?{'Content-Type':type}:{}),...(size!==undefined?{'Content-Length':String(size)}:{}),...(disposition?{'Content-Disposition':disposition}:{}),...(cacheControl?{'Cache-Control':cacheControl}:{})},cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(50000)]):AbortSignal.timeout(50000)});
   } catch { throw Error('B2 private object storage network request failed.'); }
   if(!response.ok && !(allow404 && response.status===404)) throw Error('B2 private object storage request failed ('+response.status+').');
   return response;
 }
-export async function fetchObject(method,key,{provider=process.env.STORAGE_PROVIDER,body,type,size,config=process.env}={}) {
+export function validB2Version(version){return typeof version==='string'&&version.length>0&&version.length<=512&&!/[\x00-\x20\x7f]/.test(version);}
+export function signedCleanB2Get(key,version,{config=process.env,type,ttl=120}={}){
+  if(!key?.startsWith('clean/')||!validB2Version(version))throw Error('Verified B2 object version required.');
+  if(type!==undefined&&!['application/pdf','application/octet-stream','video/mp4','video/webm'].includes(type))throw Error('Invalid download content type.');
+  return signB2Request('GET',key,{config,ttl,query:{versionId:version,'response-cache-control':'private, no-store',...(type?{'response-content-type':type}:{})}});
+}
+export async function fetchObject(method,key,{provider=process.env.STORAGE_PROVIDER,body,type,size,config=process.env,version,disposition,cacheControl}={}) {
   if(!['GET','PUT'].includes(method)) throw Error('Use explicit object cleanup for deletion.');
   if(provider==='r2') return r2Fetch(method,key,{body,type,size});
-  if(provider==='b2') return b2Request(signObject(method,key,{provider,config,type,size}),method,{body,type,size});
+  if(provider==='b2'){
+    if(version!==undefined&&method!=='GET')throw Error('Version is only permitted for GET.');
+    const url=version===undefined?signObject(method,key,{provider,config,type,size,disposition,cacheControl}):signedCleanB2Get(key,version,{config});
+    return b2Request(url,method,{body,type,size,disposition,cacheControl});
+  }
   throw Error('Private object storage is not configured.');
 }
 const xmlText = value => value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, v=>{

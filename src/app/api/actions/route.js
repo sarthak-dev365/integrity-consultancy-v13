@@ -56,6 +56,7 @@ export async function POST(req) {
     if (!user) return fail('Please sign in.', 401);
     await rateLimit('user:' + user.id, 40);
     if (action === 'resume') {
+      if(process.env.MALWARE_SCAN_MODE==='local-queue')throw Error('Use the private queued document upload instead.');
       requireFaculty(user);
       const profile = await profileFor(user.id);
       if (!profile) throw new Error('Complete your faculty profile first.');

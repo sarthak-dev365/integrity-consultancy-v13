@@ -137,7 +137,7 @@ export async function readResume(meta) {
   }
   if(isObjectProvider(meta.provider)){
     if(meta.scanStatus!=='clean')throw Error('Document not cleared.');
-    const bytes=await readBounded(await fetchObject('GET',meta.storageId,{provider:meta.provider}),Math.min(Number(meta.size)||0,25*1024*1024));
+    const bytes=await readBounded(await fetchObject('GET',meta.storageId,{provider:meta.provider,...(meta.b2Version?{version:meta.b2Version}:{})}),Math.min(Number(meta.size)||0,25*1024*1024));
     if(checksum(bytes)!==meta.sha256)throw Error('Document integrity verification failed');
     return bytes;
   }

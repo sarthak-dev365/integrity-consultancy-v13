@@ -5,13 +5,14 @@ const required = [
   'DATABASE_URL',
   'DATABASE_URL_UNPOOLED',
   'STORAGE_PROVIDER',
-  'MALWARE_SCAN_URL',
-  'MALWARE_SCAN_TOKEN',
   'SMTP_URL',
   'EMAIL_FROM',
 ];
+if(process.env.MALWARE_SCAN_MODE!=='local-queue')required.push('MALWARE_SCAN_URL','MALWARE_SCAN_TOKEN');
 required.push(...storageVariables(process.env.STORAGE_PROVIDER));
 const missing = required.filter((k) => !process.env[k]);
+if(process.env.MALWARE_SCAN_MODE==='local-queue'&&(process.env.IC_MODE!=='production'||process.env.STORAGE_PROVIDER!=='b2'||process.env.MALWARE_SCAN_URL||process.env.MALWARE_SCAN_TOKEN))missing.push('Queued mode requires production B2 and no scanner URL/token on the cloud host');
+if(process.env.MALWARE_SCAN_MODE&&!['https','local-queue'].includes(process.env.MALWARE_SCAN_MODE))missing.push('MALWARE_SCAN_MODE');
 if (process.env.MALWARE_SCAN_URL && !process.env.MALWARE_SCAN_URL.startsWith('https://'))
   missing.push('MALWARE_SCAN_URL (HTTPS required)');
 if (process.env.IC_MODE === 'local') missing.push('IC_MODE (set to production)');
